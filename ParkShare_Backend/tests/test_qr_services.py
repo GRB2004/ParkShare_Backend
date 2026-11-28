@@ -151,16 +151,10 @@ class QRServicesTests(TestCase):
         )
         confirm_reservation(reservation.id_reserva, by_system=True, now=self.now)
 
-        # Too early (> 15 min before start) -> ConflictError without consuming QR
+        # Immediate arrival right when reservation is confirmed (even 2h before start) -> 200 entry
         entry_qr = get_active_qr_for_reservation(reservation.id_reserva, self.tenant)
-        with self.assertRaises(ConflictError):
-            validate_scanned_qr(entry_qr.token_qr, self.landlord, now=self.start_dt - timedelta(minutes=30))
-        entry_qr.refresh_from_db()
-        self.assertFalse(entry_qr.usado)
-
-        # Within 15-min grace arrival window (10 min early) -> 200 entry
         entry_result = validate_scanned_qr(
-            entry_qr.token_qr, self.landlord, now=self.start_dt - timedelta(minutes=10)
+            entry_qr.token_qr, self.landlord, now=self.start_dt - timedelta(hours=2)
         )
         self.assertEqual(entry_result['tipo_qr'], QRCodeType.ENTRADA)
         self.assertEqual(entry_result['estado_reserva'], ReservationStatus.EN_USO)
@@ -362,19 +356,11 @@ class QRServicesTests(TestCase):
         self.assertEqual(active_list[0].reserva_id, r1.id_reserva)
         self.assertEqual(active_list[0].tipo_qr, QRCodeType.ENTRADA)
 
-        # With respect_window=True on future reservation (2h before start) -> ConflictError
-        with self.assertRaises(ConflictError):
-            simulate_qr_scan(
-                self.landlord,
-                reserva_id=r1.id_reserva,
-                respect_window=True,
-                now=self.now,
-            )
-
-        # Default respect_window=False on future reservation -> simulates ENTRADA using start_dt
+        # Immediate simulation on future reservation (2h before start) -> authorizes ENTRADA without waiting 15 min
         sim_entry = simulate_qr_scan(
             self.landlord,
             qr_type=QRCodeType.ENTRADA,
+            respect_window=True,
             now=self.now,
         )
         self.assertTrue(sim_entry['simulado'])

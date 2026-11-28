@@ -237,14 +237,6 @@ def validate_scanned_qr(
                 )
             if reference_now > qr.expiracion:
                 raise GoneError('El código QR ha expirado y ya no es válido.')
-            earliest_entry = reservation.fecha_hora_inicio - timedelta(
-                minutes=EARLY_ENTRY_WINDOW_MINUTES
-            )
-            if reference_now < earliest_entry:
-                raise ConflictError(
-                    'Aún es demasiado pronto para validar la llegada. El ingreso abre 15 minutos antes.',
-                    error_code='InvalidReservationState',
-                )
 
             entry_limit = reservation.fecha_hora_inicio + timedelta(minutes=ENTRY_TOLERANCE_MINUTES)
             if reference_now > entry_limit:
@@ -501,18 +493,10 @@ def simulate_qr_scan(
                 error_code='NoActiveQRToSimulate',
             )
 
-    effective_now = reference_now
-    if not respect_window and target_qr.tipo_qr == QRCodeType.ENTRADA:
-        earliest_entry = target_qr.reserva.fecha_hora_inicio - timedelta(
-            minutes=EARLY_ENTRY_WINDOW_MINUTES
-        )
-        if reference_now < earliest_entry and reference_now <= target_qr.expiracion:
-            effective_now = target_qr.reserva.fecha_hora_inicio
-
     result = validate_scanned_qr(
         token=target_qr.token_qr,
         host_user=host_user,
-        now=effective_now,
+        now=reference_now,
     )
     result['simulado'] = True
     return result

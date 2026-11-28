@@ -216,14 +216,9 @@ class QRAPITests(APITestCase):
             status.HTTP_403_FORBIDDEN,
         )
 
-        # Too early arrival (2h before start) -> 409 without consuming QR
+        # Immediate arrival right after booking (even 2h before start, without waiting 15 min) -> 200 OK, marks EN_USO, creates SALIDA QR without leaking token
         self._auth_as(self.landlord.correo)
         with patch('django.utils.timezone.now', return_value=self.start_dt - timedelta(hours=2)):
-            res_early = self.client.post('/reservas/validar', {'token': entry_token}, format='json')
-        self.assertEqual(res_early.status_code, status.HTTP_409_CONFLICT)
-
-        # Valid arrival 10 min before start -> 200 OK, marks EN_USO, creates SALIDA QR without leaking token
-        with patch('django.utils.timezone.now', return_value=self.start_dt - timedelta(minutes=10)):
             res_enter = self.client.post('/reservas/validar', {'token': entry_token}, format='json')
         self.assertEqual(res_enter.status_code, status.HTTP_200_OK)
         self.assertEqual(res_enter.data['tipo_qr'], QRCodeType.ENTRADA)
@@ -409,15 +404,6 @@ class QRAPITests(APITestCase):
             status.HTTP_400_BAD_REQUEST,
         )
 
-        # respetar_ventana=True on future reservation (2h before start) -> 409 Conflict
-        with patch('django.utils.timezone.now', return_value=created_at):
-            res_strict = self.client.post(
-                '/reservas/simular-qr',
-                {'reserva_id': r1.id_reserva, 'respetar_ventana': True},
-                format='json',
-            )
-        self.assertEqual(res_strict.status_code, status.HTTP_409_CONFLICT)
-
         # Mismatched token + reserva_id -> 409 Conflict
         with patch('django.utils.timezone.now', return_value=created_at):
             res_mismatch = self.client.post(
@@ -427,10 +413,10 @@ class QRAPITests(APITestCase):
             )
         self.assertEqual(res_mismatch.status_code, status.HTTP_409_CONFLICT)
 
-        # Simulate ENTRADA on future reservation (respetar_ventana=False default)
+        # Simulate ENTRADA on future reservation immediately (even with respetar_ventana=True)
         with patch('django.utils.timezone.now', return_value=created_at):
             res_sim_in = self.client.post(
-                '/reservas/simular-qr', {'tipo_qr': 'ENTRADA'}, format='json'
+                '/reservas/simular-qr', {'tipo_qr': 'ENTRADA', 'respetar_ventana': True}, format='json'
             )
         self.assertEqual(res_sim_in.status_code, status.HTTP_200_OK)
         self.assertTrue(res_sim_in.data['simulado'])
